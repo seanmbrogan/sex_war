@@ -1,58 +1,54 @@
 # Parental Investment Evolution Simulator
 
-Have you ever wondered why, across much of the animal kingdom, females invest heavily in raising young while males often compete for mates—or why in certain species, those roles completely flip?
+Have you ever wondered why, in many animal species, mothers do most of the work raising babies while fathers compete for mates—or why, in a few species, fathers do all the childcare instead?
 
-This interactive, GPU-accelerated evolution simulator explores the biology of **parental investment** and **sexual selection**. Instead of hard-coding rules about how males and females "should" behave, the simulation starts with thousands of virtual organisms whose behaviors are governed by simple, inheritable genes:
+This simulator lets you watch how those parenting habits evolve over hundreds of generations. Instead of programming animals to act a certain way, the program creates thousands of virtual creatures with simple, inherited traits:
 
-* **Parental Investment (`Female Investment` & `Male Investment`):** How much energy a parent spends feeding, protecting, and raising each offspring instead of saving energy to mate again.
-* **Female Choosiness (`Female Choosiness`):** How picky a female is about a male's promised parental help before agreeing to mate.
-* **Deception & Detection (`Male Bluffing` & `Female Skepticism`):** Whether males fake high commitment during courtship to win mates and abandon them later—and whether females spend energy vetting males to catch bluffers.
-* **Space, Crowding & Cuckoldry:** Organisms live on a 2D patch grid (`32×32`), compete under a carrying capacity (`K`), and experience varying degrees of paternity certainty.
+* **Parental Investment (`Female Investment` and `Male Investment`):** How much energy a mother or father spends feeding and protecting their babies instead of saving energy to have more babies later.
+* **Female Choosiness (`Female Choosiness`):** How picky a female is when choosing a partner based on how much help he promises to give.
+* **Faking and Fact-Checking (`Male Bluffing` and `Female Skepticism`):** Whether males pretend they will be great fathers just to win a mate and then leave, and whether females spend time checking if a male is telling the truth.
+* **Neighborhoods, Crowding, and Cheating:** Creatures live on a grid of patches, compete for limited space, and sometimes have babies with partners outside their main pair.
 
-Over hundreds of generations, natural selection automatically shapes these traits—producing cooperative parenting, evolutionary arms races, and split populations ("devoted dads" vs. "hit-and-run cads").
+As generations pass, the creatures that raise the most surviving babies pass their traits on. You can move the sliders at the bottom of the screen to change the environment and watch the population adapt in real time.
 
----
+## 5 Real-World Nature Experiments to Try
 
-## 5 Real-World Evolutionary Experiments to Try
+Try these slider settings to recreate real animal behaviors found in nature:
 
-Use the sliders at the bottom of the simulator to recreate classic evolutionary scenarios observed in nature:
+### 1. Mothers Do the Work (Like Seals and Deer)
+* **Slider settings:** Set **Male Care Eff.** to `0.35`, **Female Base Cost** to `18.0`, **Male Base Cost** to `1.0`, and **Harshness** to `0.85`.
+* **What you will see:** Because pregnancy and nursing take a lot of energy and males cannot produce milk, mothers evolve to put maximum effort into their babies while fathers put in almost none.
+* **In nature:** This matches [parental investment theory](https://en.wikipedia.org/wiki/Parental_investment) and [Bateman's principle](https://en.wikipedia.org/wiki/Bateman%27s_principle), which explain why female [elephant seals](https://en.wikipedia.org/wiki/Elephant_seal) and [red deer](https://en.wikipedia.org/wiki/Red_deer) raise their young alone while males fight for mates.
 
-### 1. Classic Mammalian Asymmetry (Nursing Mothers & Competitive Males)
-* **How to set the sliders:** Set **Male Care Eff.** to `0.30–0.40`, **Female Base Cost** to `15–20`, **Male Base Cost** to `1.0`, and **Harshness** to `0.85`.
-* **What happens:** Because females pay a high baseline physiological cost (gestation and lactation) and males cannot nurse offspring, female investment shoots toward `1.0` while male investment collapses near `0.0`. Most females reproduce, while a smaller share of males father most of the offspring.
-* **Real-world biology:** Explained by [Trivers's Parental Investment Theory](https://en.wikipedia.org/wiki/Parental_investment) and [Bateman's Principle](https://en.wikipedia.org/wiki/Bateman%27s_principle), seen across mammals such as [elephant seals](https://en.wikipedia.org/wiki/Elephant_seal) and [red deer](https://en.wikipedia.org/wiki/Red_deer).
+### 2. Both Parents Work Together (Like Penguins and Albatrosses)
+* **Slider settings:** Set **Male Care Eff.** to `1.00`, raise **Harshness** to `1.45`, and keep **Paternity Cert.** at `1.00`.
+* **What you will see:** The world is now so tough that a single parent cannot keep babies alive alone, and fathers are just as good at feeding babies as mothers. Both males and females evolve to be devoted parents.
+* **In nature:** Most birds—such as [albatrosses](https://en.wikipedia.org/wiki/Albatross) and [penguins](https://en.wikipedia.org/wiki/Penguin)—rely on [two-parent care](https://en.wikipedia.org/wiki/Parental_care#In_birds) because both parents must take turns keeping eggs warm and bringing back food.
 
-### 2. Avian Biparental Care (When Both Parents Are Needed)
-* **How to set the sliders:** Raise **Male Care Eff.** to `1.00`, crank **Harshness** up to `1.35–1.55`, and keep **Paternity Cert.** at `1.00`.
-* **What happens:** One parent can no longer keep offspring alive alone, and fathers are just as effective at feeding chicks as mothers. Male investment climbs sharply alongside female investment, and the population converges on cooperative biparental care.
-* **Real-world biology:** Common in roughly 90% of bird species—such as [albatrosses](https://en.wikipedia.org/wiki/Albatross) and [penguins](https://en.wikipedia.org/wiki/Penguin)—where [biparental care](https://en.wikipedia.org/wiki/Parental_care#In_birds) is essential to incubate eggs and feed hungry chicks.
+### 3. When Cheating Breaks Fatherhood (Like Reed Buntings)
+* **Slider settings:** Start with the penguin settings above (**Male Care Eff.** at `1.00` and **Harshness** at `1.45`), wait until male investment rises, and then lower **Paternity Cert.** to `0.45`.
+* **What you will see:** The pink cheating line jumps up. Because fathers end up raising babies that are not biologically theirs, evolution stops rewarding helpful fathers, and male care drops sharply.
+* **In nature:** Biologists see this in songbirds like the [common reed bunting](https://en.wikipedia.org/wiki/Common_reed_bunting) and [superb fairywren](https://en.wikipedia.org/wiki/Superb_fairywren), where high rates of [mating outside the pair](https://en.wikipedia.org/wiki/Extra-pair_paternity) cause males to feed chicks less often.
 
-### 3. Extra-Pair Paternity & The Collapse of Fatherhood
-* **How to set the sliders:** Start from the Avian Biparental Care setup above (**Male Care Eff.** `1.00`, **Harshness** `1.30`), wait for male investment to rise, then drop **Paternity Cert.** down to `0.40–0.55`.
-* **What happens:** Watch the **Cuckoldry / EPP** line jump. Because males are now frequently raising offspring sired by rival males, natural selection penalizes devoted fathers—causing male investment to plummet and forcing females to compensate.
-* **Real-world biology:** Documented in songbirds like the [reed bunting](https://en.wikipedia.org/wiki/Common_reed_bunting) and [superb fairywren](https://en.wikipedia.org/wiki/Superb_fairywren), where high rates of [extra-pair paternity](https://en.wikipedia.org/wiki/Extra-pair_paternity) reduce the evolutionary payoff of paternal care.
+### 4. Role Reversal: Fathers Raise the Babies (Like Seahorses)
+* **Slider settings:** Set **Male Base Cost** to `20.0`, **Female Base Cost** to `1.5`, **Male Care Eff.** to `1.00`, and **Male % Ratio** to `0.40`.
+* **What you will see:** Now males pay the heavy energy cost of reproduction. Fathers evolve to become the devoted caregivers while mothers compete for mates.
+* **In nature:** This [role reversal](https://en.wikipedia.org/wiki/Sexual_selection#Sex-role_reversal) happens in [seahorses and pipefish](https://en.wikipedia.org/wiki/Syngnathidae), where the father carries the eggs in a pouch until they hatch, and in [wattled jacanas](https://en.wikipedia.org/wiki/Wattled_jacana), where fathers sit on the nest while mothers defend territory.
 
-### 4. Sex-Role Reversal ("Choosy Dads & Competitive Moms")
-* **How to set the sliders:** Flip the baseline costs by setting **Male Base Cost** to `18–25` and **Female Base Cost** to `1.5`, with **Male Care Eff.** at `1.00` and **Male % Ratio** around `0.35–0.45`.
-* **What happens:** Males become the limiting reproductive resource. Male investment surges while female investment drops, flipping traditional mating dynamics on their head.
-* **Real-world biology:** Seen in [sex-role reversed](https://en.wikipedia.org/wiki/Sexual_selection#Sex-role_reversal) species such as [seahorses and pipefish](https://en.wikipedia.org/wiki/Syngnathidae) (where males become pregnant) and [wattled jacanas](https://en.wikipedia.org/wiki/Wattled_jacana) (where females defend territories and males incubate eggs).
-
-### 5. "Dads vs. Cads" & Deception Arms Races
-* **How to set the sliders:** Set **Harshness** to `1.15`, **Male Care Eff.** to `0.85`, **Dating Pool** to `15–20`, and **Grid Dispersal** to `1`. Toggle **Seasons: ON** to introduce environmental swings.
-* **What happens:** Watch the **Live Population Spread** histogram split into two bumps—honest, high-investing "Dads" on the right and low-investing, high-bluffing "Cads" on the left—while **Female Choosiness** and **Skepticism** chase male traits in [Red Queen](https://en.wikipedia.org/wiki/Red_Queen_hypothesis) cycles.
-* **Real-world biology:** Mirrors [alternative mating strategies](https://en.wikipedia.org/wiki/Alternative_mating_strategy) in nature, such as [bluegill sunfish](https://en.wikipedia.org/wiki/Bluegill#Reproduction) (nesting parental males vs. deceptive "sneaker" and "satellite" males) and [ruff sandpipers](https://en.wikipedia.org/wiki/Ruff#Breeding).
-
----
+### 5. Devoted Fathers Versus Sneaky Fakers (Like Bluegill Sunfish)
+* **Slider settings:** Set **Harshness** to `1.15`, **Male Care Eff.** to `0.85`, **Dating Pool** to `18`, and **Grid Dispersal** to `1`. Click the **Seasons** button so it turns on.
+* **What you will see:** Watch the middle bar chart split into two separate groups of males: honest, caring fathers on the right, and sneaky, low-effort fakers on the left, locked in an ongoing chase described by the [Red Queen hypothesis](https://en.wikipedia.org/wiki/Red_Queen_hypothesis).
+* **In nature:** This mirrors [alternative mating strategies](https://en.wikipedia.org/wiki/Alternative_mating_strategy) in [bluegill sunfish](https://en.wikipedia.org/wiki/Bluegill#Reproduction) and [ruff sandpipers](https://en.wikipedia.org/wiki/Ruff#Breeding), where large, caring males build nests while smaller "sneaker" males dart in to fertilize eggs without helping raise them.
 
 # Installation
 
-Install the dependencies and CUDA-enabled PyTorch builds from `requirements.txt`:
+Install the required software packages from `requirements.txt`:
 
 ```cmd
 pip install -r requirements.txt
 ```
 
-## Verify GPU Support
+## Verify Graphics Card Support
 
 Run the test script to check your setup:
 
@@ -66,4 +62,4 @@ On **step 3/3**, confirm you see:
 PyTorch CUDA Available: True
 ```
 
-If step 3/3 shows `False` or the script fails, check that your NVIDIA GPU driver is installed and supports CUDA 12.8.
+If step 3/3 shows `False` or the script fails, check that your NVIDIA graphics card driver is installed and supports CUDA 12.8.
