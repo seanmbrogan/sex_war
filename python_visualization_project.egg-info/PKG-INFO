@@ -1,8 +1,0 @@
-Metadata-Version: 2.4
-Name: python-visualization-project
-Version: 0.1.0
-Summary: Project dependencies for PyTorch, NumPy, and Matplotlib visualizations
-Requires-Python: >=3.8
-Requires-Dist: torch
-Requires-Dist: numpy
-Requires-Dist: matplotlib
