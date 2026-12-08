@@ -11,17 +11,17 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Running on: {device}")
 
 # --- Fixed Constants ---
-INITIAL_POP = 40_000
+BASE_POP = 40_000
 MIN_POP = 50
 MAX_POP = 120_000
 GRID_H = 32
 GRID_W = 32
 N_CELLS = GRID_H * GRID_W
+HIST_BINS = 25
 
 BUDGET = 100.0
 MAX_INVEST = 30.0
 STEEPNESS = 8.0
-STEPS_PER_FRAME = 2
 BLUFF_COST = 4.0        # Small energy cost for males to put on a fake display
 SKEPTIC_COST = 8.0      # Energy cost for females to spend time vetting males
 CHOOSINESS_COST = 5.0   # Search/time cost for females to be picky
@@ -38,9 +38,7 @@ state = {
     "pop": None,
     "coords": None,
     "patch_quality": None,
-    "n_pop": INITIAL_POP,
-    "n_males": INITIAL_POP // 2,
-    "n_females": INITIAL_POP // 2,
+    "n_pop": BASE_POP,
     "last_inv_m": np.zeros(10),
     "last_inv_f": np.zeros(10),
     "last_choose": np.zeros(10),
@@ -57,7 +55,6 @@ state = {
 
 
 def make_patch_quality():
-    # Smooth 2D resource/quality landscape across the spatial grid
     yy, xx = torch.meshgrid(
         torch.linspace(0, 2 * math.pi, GRID_H, device=device),
         torch.linspace(0, 2 * math.pi, GRID_W, device=device),
@@ -67,8 +64,8 @@ def make_patch_quality():
     return q.clamp(0.45, 1.35)
 
 
-def reset_population():
-    n0 = INITIAL_POP
+def reset_population(scale=1.0):
+    n0 = max(MIN_POP, int(round(BASE_POP * scale)))
     state["pop"] = torch.rand((n0, 5), device=device)
     gx = torch.randint(0, GRID_W, (n0,), device=device)
     gy = torch.randint(0, GRID_H, (n0,), device=device)
@@ -83,21 +80,18 @@ def reset_population():
         state["history"][k].clear()
 
 
-reset_population()
+reset_population(1.0)
 
 # --- Figure & Dashboard Layout ---
-fig = plt.figure(figsize=(16.0, 9.6))
+fig = plt.figure(figsize=(16.0, 9.8))
 if fig.canvas.manager is not None:
-    fig.canvas.manager.set_window_title("Sex_Simulator.exe — Spatial & EPP Edition")
+    fig.canvas.manager.set_window_title("Sex_Simulator.exe — Spatial & High-FPS Edition")
 
-# 2 rows x 4 columns:
-# Row 0: [Main Time Series (cols 0..1)] | [2D Trait Scatter: Choosiness vs Skepticism (col 2)] | [Spatial Grid (col 3)]
-# Row 1: [Dad vs Cad Histogram (cols 0..1)] | [2D Trait Scatter / Pop & EPP] -> let's use col 2 for Pop/EPP mini-view & col 3 for Repro Inequality
 gs = GridSpec(
     2, 4, figure=fig,
     height_ratios=[1.15, 1.0],
     width_ratios=[1.15, 1.15, 1.0, 1.0],
-    left=0.045, right=0.985, top=0.93, bottom=0.29, wspace=0.28, hspace=0.36
+    left=0.045, right=0.985, top=0.93, bottom=0.31, wspace=0.28, hspace=0.36
 )
 
 ax_main    = fig.add_subplot(gs[0, :2])
@@ -142,11 +136,20 @@ ax_grid.set_title("Spatial Grid: Mean Male Inv.", fontsize=10)
 ax_grid.set_xlabel("Grid X")
 ax_grid.set_ylabel("Grid Y")
 
-# 4. Live Histogram (Dad vs Cad)
+# 4. Persistent Live Histogram (Change #2: No cla() per frame!)
+bin_edges = np.linspace(0.0, 1.0, HIST_BINS + 1)
+bin_width = bin_edges[1] - bin_edges[0]
+hist_bars_m = ax_hist.bar(bin_edges[:-1], np.zeros(HIST_BINS), width=bin_width, align="edge",
+                          alpha=0.55, color="#2ca02c", label="Males")
+hist_bars_f = ax_hist.bar(bin_edges[:-1], np.zeros(HIST_BINS), width=bin_width, align="edge",
+                          alpha=0.45, color="#1f77b4", label="Females")
 ax_hist.set_title("Live Population Spread (Watch for Dad vs. Cad Splits)", fontsize=10)
 ax_hist.set_xlim(0, 1)
+ax_hist.set_ylim(0, 1000)
 ax_hist.set_xlabel("Investment Level (0 = None, 1 = Max)")
 ax_hist.set_ylabel("Agents")
+hist_leg = ax_hist.legend(loc="upper right", fontsize=8)
+ax_hist.grid(alpha=0.25)
 
 # 5. Population Size vs Carrying Capacity & EPP
 l_pop_norm, = ax_pop_epp.plot([], [], label="Pop / K Ratio", color="#17becf", linewidth=1.8)
@@ -157,7 +160,7 @@ ax_pop_epp.set_ylim(0, 1.5)
 ax_pop_epp.set_title("Crowding (N/K) & EPP Rate", fontsize=10)
 ax_pop_epp.set_xlabel("Generation")
 ax_pop_epp.set_ylabel("Ratio / Rate")
-ax_pop_epp.legend(loc="upper right", fontsize=7.5, frameon=True)
+pop_epp_leg = ax_pop_epp.legend(loc="upper right", fontsize=7.5, frameon=True)
 ax_pop_epp.grid(alpha=0.25)
 
 # 6. Reproductive Inequality Bar
@@ -171,37 +174,61 @@ bar_texts = [
     ax_ineq.text(1, 2, "0%", ha="center", va="bottom", fontweight="bold", fontsize=8.5),
 ]
 
-# --- Sliders (2 Symmetric Columns of 5) ---
+# --- Sliders (2 Symmetric Columns of 6) ---
 # Left column
-ax_harsh  = plt.axes([0.125, 0.210, 0.33, 0.020])
-ax_cost_f = plt.axes([0.125, 0.178, 0.33, 0.020])
-ax_cost_m = plt.axes([0.125, 0.146, 0.33, 0.020])
-ax_mut    = plt.axes([0.125, 0.114, 0.33, 0.020])
-ax_cap    = plt.axes([0.125, 0.082, 0.33, 0.020])
+ax_harsh  = plt.axes([0.125, 0.232, 0.33, 0.018])
+ax_cost_f = plt.axes([0.125, 0.204, 0.33, 0.018])
+ax_cost_m = plt.axes([0.125, 0.176, 0.33, 0.018])
+ax_mut    = plt.axes([0.125, 0.148, 0.33, 0.018])
+ax_cap    = plt.axes([0.125, 0.120, 0.33, 0.018])
+ax_scale  = plt.axes([0.125, 0.092, 0.33, 0.018])
 
 # Right column
-ax_enc    = plt.axes([0.625, 0.210, 0.33, 0.020])
-ax_pcert  = plt.axes([0.625, 0.178, 0.33, 0.020])
-ax_sratio = plt.axes([0.625, 0.146, 0.33, 0.020])
-ax_meff   = plt.axes([0.625, 0.114, 0.33, 0.020])
-ax_disp   = plt.axes([0.625, 0.082, 0.33, 0.020])
+ax_enc    = plt.axes([0.625, 0.232, 0.33, 0.018])
+ax_pcert  = plt.axes([0.625, 0.204, 0.33, 0.018])
+ax_sratio = plt.axes([0.625, 0.176, 0.33, 0.018])
+ax_meff   = plt.axes([0.625, 0.148, 0.33, 0.018])
+ax_disp   = plt.axes([0.625, 0.120, 0.33, 0.018])
+ax_speed  = plt.axes([0.625, 0.092, 0.33, 0.018])
 
 s_harsh  = Slider(ax_harsh,  "Harshness",         0.30,  1.80,   valinit=0.85,   valstep=0.01)
 s_cost_f = Slider(ax_cost_f, "Female Base Cost",  1.0,   30.0,   valinit=15.0,   valstep=0.5)
 s_cost_m = Slider(ax_cost_m, "Male Base Cost",    1.0,   30.0,   valinit=1.0,    valstep=0.5)
 s_mut    = Slider(ax_mut,    "Mutation Rate",     0.002, 0.08,   valinit=0.02,   valstep=0.002)
 s_cap    = Slider(ax_cap,    "Carrying Cap (K)", 5000,  80000,  valinit=40000,  valstep=1000)
+s_scale  = Slider(ax_scale,  "Pop Scale",         0.10,  2.00,   valinit=1.00,   valstep=0.05)
 
 s_enc    = Slider(ax_enc,    "Dating Pool",       1,     40,     valinit=10,     valstep=1)
 s_pcert  = Slider(ax_pcert,  "Paternity Cert.",   0.0,   1.0,    valinit=1.0,    valstep=0.02)
 s_sratio = Slider(ax_sratio, "Male % Ratio",      0.20,  0.80,   valinit=0.50,   valstep=0.02)
 s_meff   = Slider(ax_meff,   "Male Care Eff.",    0.0,   1.20,   valinit=0.40,   valstep=0.05)
 s_disp   = Slider(ax_disp,   "Grid Dispersal",    0,     5,      valinit=1,      valstep=1)
+s_speed  = Slider(ax_speed,  "Gens / Frame",      1,     8,      valinit=1,      valstep=1)
+
+
+def on_scale_change(val):
+    """Immediately resample the active population up or down without resetting traits."""
+    if state["extinct"] or state["pop"] is None:
+        return
+    target_n = max(MIN_POP, min(MAX_POP, int(round(s_cap.val * val))))
+    cur_n = state["pop"].shape[0]
+    if target_n == cur_n:
+        return
+    if target_n < cur_n:
+        idx = torch.randperm(cur_n, device=device)[:target_n]
+    else:
+        idx = torch.randint(0, cur_n, (target_n,), device=device)
+    state["pop"] = state["pop"][idx]
+    state["coords"] = state["coords"][idx]
+    state["n_pop"] = target_n
+
+
+s_scale.on_changed(on_scale_change)
 
 # --- Buttons ---
-ax_toggle  = plt.axes([0.22, 0.015, 0.14, 0.038])
-ax_restart = plt.axes([0.39, 0.015, 0.14, 0.038])
-ax_season  = plt.axes([0.56, 0.015, 0.20, 0.038])
+ax_toggle  = plt.axes([0.22, 0.018, 0.14, 0.042])
+ax_restart = plt.axes([0.39, 0.018, 0.14, 0.042])
+ax_season  = plt.axes([0.56, 0.018, 0.20, 0.042])
 
 btn_toggle  = Button(ax_toggle,  "Pause")
 btn_restart = Button(ax_restart, "Restart")
@@ -216,7 +243,7 @@ def on_toggle(event):
 
 
 def on_restart(event):
-    reset_population()
+    reset_population(s_scale.val)
     state["running"] = True
     btn_toggle.label.set_text("Pause")
     ax_main.set_xlim(0, 100)
@@ -238,41 +265,66 @@ WIDGET_TOOLTIPS = {
     ax_cost_f: "FEMALE BASE COST: Energy spent just to get pregnant & recover.\nHigher = fewer babies possible, so females invest more per baby.",
     ax_cost_m: "MALE BASE COST: Energy spent just to mate.\nLow = males can chase lots of mates. Crank up to flip the sexes!",
     ax_mut:    "MUTATION RATE: How much kids randomly differ from parents.\nHigher = faster, noisier evolution.",
-    ax_cap:    "CARRYING CAPACITY (K): Soft population ceiling.\nWhen N > K, crowding reduces baby survival; when N < K, crowding eases.",
+    ax_cap: (
+        "CARRYING CAPACITY (K): Ecological population ceiling.\n"
+        "• When N > K, crowding raises effective harshness and slows survival.\n"
+        "• When N < K, crowding pressure eases so the population can recover."
+    ),
+    ax_scale: (
+        "POP SCALE (Performance Multiplier): Rescales active agent count\n"
+        "without changing biological density (N/K) or evolutionary dynamics.\n"
+        "• Lower (e.g., 0.25x–0.50x) = faster steps & smoother FPS.\n"
+        "• Higher (e.g., 1.50x–2.00x) = finer genetic resolution."
+    ),
     ax_enc:    "DATING POOL: How many nearby males a female inspects per season.\nLow = picky females stay single. High = females can demand the best.",
-    ax_pcert:  "PATERNITY CERTAINTY: Chance the social dad is the biological father.\nDrop below 1.0 to see extra-pair paternity (cuckoldry) rise!",
+    ax_pcert: (
+        "PATERNITY CERTAINTY: Chance the social dad is the biological father.\n"
+        "• 1.0 = every social partner is the genetic father (0% EPP).\n"
+        "• < 1.0 = extra-pair paternity (cuckoldry) can occur, which can\n"
+        "  undermine male investment since dads may raise someone else's kids."
+    ),
     ax_sratio: "MALE % RATIO: % of the population that is male.\nWhichever sex is rarer gets all the bargaining power.",
-    ax_meff:   "MALE CARE EFFICIENCY: How useful a dad's help actually is.\n• 0.4 (Mammals): Moms have milk/gestation, so dad's help is less efficient.\n• 1.0 (Birds): Both parents can feed chicks equally well.",
-    ax_disp:   "GRID DISPERSAL: Max cells an agent can step per generation.\n0 = stay put in local patch; higher = faster spatial mixing.",
+    ax_meff: (
+        "MALE CARE EFFICIENCY: How useful a dad's help actually is.\n"
+        "• 0.4 (Mammals): Moms have milk/gestation, so dad's help is less efficient.\n"
+        "• 1.0 (Birds): Both parents can feed chicks equally well."
+    ),
+    ax_disp: (
+        "GRID DISPERSAL: Max grid cells an agent steps horizontally & vertically\n"
+        "each generation (costs a small amount of energy when moving).\n"
+        "• 0 = stay in current patch (strong local neighborhoods).\n"
+        "• Higher (e.g., 3–5) = faster mixing across patches."
+    ),
+    ax_speed: (
+        "GENS / FRAME: Number of generations simulated per UI frame.\n"
+        "• 1 = maximum UI FPS & snappiest sliders/tooltips.\n"
+        "• Higher (e.g., 4–8) = fast-forward evolution at lower FPS."
+    ),
     ax_toggle: "PAUSE / START: Freeze time to inspect charts or tweak sliders.",
     ax_restart:"RESTART: Wipe everyone and start fresh from initial population.",
     ax_season: "SEASONAL SHOCKS: Automatically swings Harshness up & down\nlike feast-and-famine eras to test if evolution can keep up.",
     ax_scatter: (
         "2D TRAIT SCATTER (Choosiness vs. Skepticism)\n"
         "• Each dot is a sampled female in trait space:\n"
-        "  X-axis = Choosiness (minimum investment demanded).\n"
-        "  Y-axis = Skepticism (chance of catching male bluffers).\n"
-        "• Watch whether females evolve high standards, high skepticism,\n"
-        "  or give up when search/vetting costs outweigh the payoff."
+        "  X-axis = Choosiness (minimum investment demanded from a male).\n"
+        "  Y-axis = Skepticism (chance of catching male bluffers)."
     ),
     ax_grid: (
         "SPATIAL GRID (Mean Male Investment)\n"
-        "• 32x32 spatial patches where courtship happens locally.\n"
-        "• Brighter/warmer cells = more devoted dads locally;\n"
-        "  darker cells = more cads/low-investment males."
+        "• 32x32 spatial patches with varying resource quality; courtship\n"
+        "  happens locally first, and babies settle near their mother.\n"
+        "• Brighter/warmer cells = higher average male investment locally."
     ),
     ax_pop_epp: (
         "CROWDING (N/K) & EXTRA-PAIR PATERNITY (EPP)\n"
-        "• Pop / K Ratio: Current population divided by Carrying Capacity.\n"
-        "• EPP Rate: % of offspring sired by a male other than the\n"
-        "  social mate (cuckoldry rate when Paternity Cert. < 1.0)."
+        "• Pop / K Ratio (cyan): Ecological crowding relative to K.\n"
+        "• EPP Rate (pink dashed): % of offspring sired by a male other\n"
+        "  than the social mate."
     ),
     ax_hist: (
         "LIVE POPULATION SPREAD (Dad vs. Cad Detector)\n"
         "• Green bars = Males, Blue bars = Females.\n"
-        "• Left (0.0) = zero investment ('Cads' / hit-and-run).\n"
-        "• Right (1.0) = max investment ('Dads' / devoted parents).\n"
-        "• Two separate bumps = Dad vs. Cad split coexisting!"
+        "• Left (0.0) = zero investment ('Cads'); Right (1.0) = max ('Dads')."
     ),
     ax_ineq:   "REPRODUCTIVE INEQUALITY: % of each sex that actually has kids.\nUsually ~90% of females reproduce, while a small % of males win big.",
 }
@@ -284,10 +336,10 @@ LEGEND_TOOLTIPS = {
     "Male Bluffing":     "MALE BLUFFING: Faking high investment during courtship, then ditching.",
     "Female Skepticism": "FEMALE SKEPTICISM: Spending energy to vet males and catch bluffers.",
     "Avg Baby Survival": "AVG BABY SURVIVAL: % of babies that survive to adulthood.",
-    "Cuckoldry / EPP":   "EXTRA-PAIR PATERNITY (EPP): Fraction of offspring whose biological\nfather is not the social mate.",
-    "Pop / K Ratio":     "POPULATION / CARRYING CAPACITY: Current N divided by slider K.",
-    "EPP Rate":          "EXTRA-PAIR PATERNITY RATE: Fraction of offspring sired outside\nthe social pair.",
-    "K Ceiling (1.0)":   "CARRYING CAPACITY THRESHOLD: N equals K at 1.0.",
+    "Cuckoldry / EPP":   "CUCKOLDRY / EPP RATE: Fraction of offspring whose biological father differs from the social father.",
+    "Pop / K Ratio":     "POP / K RATIO: Ecological population relative to Carrying Capacity (K).",
+    "EPP Rate":          "EPP RATE: Fraction of offspring sired outside the social pair.",
+    "K Ceiling (1.0)":   "K CEILING (1.0): Line where ecological density equals Carrying Capacity (K).",
 }
 
 tooltip = fig.text(
@@ -299,7 +351,7 @@ tooltip = fig.text(
 def on_hover(event):
     msg = WIDGET_TOOLTIPS.get(event.inaxes)
     if msg is None:
-        for legend_obj in (leg, ax_pop_epp.get_legend()):
+        for legend_obj in (leg, pop_epp_leg, hist_leg):
             if legend_obj is not None:
                 for text_obj, handle_obj in zip(legend_obj.get_texts(), legend_obj.legend_handles):
                     if text_obj.contains(event)[0] or handle_obj.contains(event)[0]:
@@ -330,51 +382,67 @@ def on_hover(event):
 fig.canvas.mpl_connect("motion_notify_event", on_hover)
 
 
-def sample_local_candidates(female_coords, male_coords, male_probs, encounters):
+def sample_local_candidates_vectorized(female_coords, male_coords, male_probs, encounters):
     """
-    Pick candidate males preferentially from the female's cell (with global fallback
-    when a cell has no males) so spatial neighborhoods matter without crashing on empty cells.
+    Change #1: Fully vectorized local candidate sampling (zero Python loops over cells).
+    Sorts males by cell ID, computes per-cell cumulative probabilities on device,
+    and uses torch.searchsorted to draw local candidates in one batched pass.
     """
     n_f = female_coords.shape[0]
     n_m = male_coords.shape[0]
+
     f_cell = female_coords[:, 1] * GRID_W + female_coords[:, 0]
     m_cell = male_coords[:, 1] * GRID_W + male_coords[:, 0]
 
-    # Global fallback pool
-    fallback = torch.multinomial(male_probs, num_samples=n_f * encounters, replacement=True).view(n_f, encounters)
+    # Sort males by cell ID
+    sorted_m_order = torch.argsort(m_cell)
+    sorted_m_cells = m_cell[sorted_m_order]
+    sorted_m_probs = male_probs[sorted_m_order]
 
-    # Group male indices by cell
-    cell_to_males = [[] for _ in range(N_CELLS)]
-    m_cell_cpu = m_cell.detach().cpu().tolist()
-    for idx, c in enumerate(m_cell_cpu):
-        cell_to_males[c].append(idx)
+    # Count males per cell and find start/end offsets in sorted_m_order
+    cell_counts = torch.bincount(sorted_m_cells, minlength=N_CELLS)
+    cell_ends = torch.cumsum(cell_counts, dim=0)
+    cell_starts = cell_ends - cell_counts
 
-    # Only loop over unique occupied female cells for speed
-    f_cell_cpu = f_cell.detach().cpu().tolist()
-    unique_f_cells = set(f_cell_cpu)
-    for c in unique_f_cells:
-        m_list = cell_to_males[c]
-        if len(m_list) > 0:
-            rows = [i for i, fc in enumerate(f_cell_cpu) if fc == c]
-            m_tensor = torch.tensor(m_list, device=device, dtype=torch.long)
-            m_w = male_probs[m_tensor]
-            m_w = m_w / m_w.sum()
-            chosen = m_tensor[torch.multinomial(m_w, num_samples=len(rows) * encounters, replacement=True)]
-            fallback[rows] = chosen.view(len(rows), encounters)
+    # Prefix sums of probabilities across sorted males
+    prefix_probs = torch.cumsum(sorted_m_probs, dim=0)
+    prefix_padded = torch.cat([torch.zeros(1, device=device, dtype=prefix_probs.dtype), prefix_probs])
 
-    return fallback
+    # Per-cell total probability mass
+    cell_mass = prefix_padded[cell_ends] - prefix_padded[cell_starts]
+
+    # Gather start offset and mass for each female's cell
+    f_starts = cell_starts[f_cell].unsqueeze(1)          # (n_f, 1)
+    f_ends = cell_ends[f_cell].unsqueeze(1)              # (n_f, 1)
+    f_base_prob = prefix_padded[f_starts]                # (n_f, 1)
+    f_mass = cell_mass[f_cell].unsqueeze(1)              # (n_f, 1)
+
+    # Sample uniform draws inside each female's cell probability interval
+    u = torch.rand((n_f, encounters), device=device) * f_mass + f_base_prob
+    local_pos = torch.searchsorted(prefix_probs, u).clamp(min=0, max=n_m - 1)
+    local_pos = torch.maximum(local_pos, f_starts)
+    local_pos = torch.minimum(local_pos, torch.clamp(f_ends - 1, min=0))
+    local_candidates = sorted_m_order[local_pos]
+
+    # Fallback to global pool only for females in cells with 0 males
+    has_local = (cell_counts[f_cell] > 0).unsqueeze(1)
+    if not has_local.all():
+        fallback = torch.multinomial(male_probs, num_samples=n_f * encounters, replacement=True).view(n_f, encounters)
+        return torch.where(has_local, local_candidates, fallback)
+
+    return local_candidates
 
 
 # --- Single Generation Step ---
-def step_generation():
+def step_generation(sync_visuals=True):
     pop = state["pop"]
     coords = state["coords"]
     n_pop = pop.shape[0]
+    scale = s_scale.val
 
     n_males = max(1, min(n_pop - 1, int(n_pop * s_sratio.val)))
     n_females = n_pop - n_males
 
-    # Dispersal on spatial grid
     disp = int(s_disp.val)
     moved_mask = torch.zeros(n_pop, dtype=torch.bool, device=device)
     if disp > 0:
@@ -391,11 +459,9 @@ def step_generation():
     f_moved = moved_mask[:n_females]
     m_moved = moved_mask[n_females:]
 
-    # Patch quality modifier at agent locations
     f_patch = state["patch_quality"][f_coords[:, 1], f_coords[:, 0]]
     m_patch = state["patch_quality"][m_coords[:, 1], m_coords[:, 0]]
 
-    # Optional seasonal harshness wave
     harshness = s_harsh.val
     if state["seasons"]:
         harshness = max(0.3, min(1.8, harshness + 0.35 * math.sin(state["gen"] * 0.08)))
@@ -407,6 +473,7 @@ def step_generation():
     p_cert = s_pcert.val
     m_eff = s_meff.val
     k_cap = float(s_cap.val)
+    effective_k = max(float(MIN_POP), k_cap * scale)
 
     inv_f      = females[:, 0]
     choosiness = females[:, 1]
@@ -415,15 +482,15 @@ def step_generation():
     inv_m = males[:, 2]
     bluff = males[:, 3]
 
-    # 1. Male mating effort (bluffing + investing + movement cost; higher patch quality boosts energy)
+    # 1. Male mating effort
     m_move_cost = torch.where(m_moved, MOVE_COST, 0.0)
     male_effort = (BUDGET * m_patch) / torch.clamp(
         base_cost_m + inv_m * MAX_INVEST + bluff * BLUFF_COST + m_move_cost, min=1.0
     )
     male_probs = male_effort / male_effort.sum()
 
-    # 2. Local Courtship with Bluffing & Skepticism
-    candidates = sample_local_candidates(f_coords, m_coords, male_probs, encounters)
+    # 2. Vectorized Local Courtship
+    candidates = sample_local_candidates_vectorized(f_coords, m_coords, male_probs, encounters)
     cand_inv_m = inv_m[candidates]
     cand_bluff = bluff[candidates]
 
@@ -438,40 +505,33 @@ def step_generation():
     social_fathers = candidates[torch.arange(n_females, device=device), first_match]
     partner_inv_m = inv_m[social_fathers]
 
-    # 3. Offspring quantity, patch quality, and density-dependent survival relative to K
+    # 3. Offspring quantity, patch quality, and density-dependent survival
     f_move_cost = torch.where(f_moved, MOVE_COST, 0.0)
     n_offspring = (BUDGET * f_patch) / torch.clamp(
         base_cost_f + inv_f * MAX_INVEST + skepticism * SKEPTIC_COST + choosiness * CHOOSINESS_COST + f_move_cost,
         min=1.0,
     )
 
-    # Carrying capacity penalty: when n_pop > k_cap, effective harshness rises smoothly
-    crowding_penalty = max(0.0, (n_pop / max(k_cap, 1.0)) - 1.0) * 0.45
+    # Compare active n_pop against scaled effective_k so Pop Scale preserves density dynamics
+    crowding_ratio = n_pop / effective_k
+    crowding_penalty = max(0.0, crowding_ratio - 1.0) * 0.45
     effective_harshness = harshness + crowding_penalty
 
     p_survive = torch.sigmoid(STEEPNESS * (inv_f + m_eff * partner_inv_m - effective_harshness))
     pair_fitness = torch.where(has_mate, n_offspring * p_survive, torch.zeros_like(n_offspring))
 
-    # Compute spatial grid mean male investment for visualization
-    grid_sum_m = torch.zeros((GRID_H, GRID_W), device=device)
-    grid_cnt_m = torch.zeros((GRID_H, GRID_W), device=device)
-    grid_sum_m.index_put_((m_coords[:, 1], m_coords[:, 0]), inv_m, accumulate=True)
-    grid_cnt_m.index_put_((m_coords[:, 1], m_coords[:, 0]), torch.ones_like(inv_m), accumulate=True)
-    grid_mean_m = torch.where(grid_cnt_m > 0, grid_sum_m / torch.clamp(grid_cnt_m, min=1.0), torch.zeros_like(grid_sum_m))
-
-    # Target next-generation population size (bounded safely)
-    total_fit = pair_fitness.sum().item()
+    total_fit_t = pair_fitness.sum()
+    total_fit = total_fit_t.item()
     if total_fit <= 1e-6:
         state["extinct"] = True
         state["running"] = False
         btn_toggle.label.set_text("Extinct")
         return
 
-    # Scale next pop smoothly toward K while reflecting fitness fluctuations
-    next_n = int(round(max(MIN_POP, min(MAX_POP, k_cap * (0.85 + 0.30 * math.tanh(total_fit / max(k_cap * 0.8, 1.0) - 0.5))))))
+    next_n = int(round(max(MIN_POP, min(MAX_POP, effective_k * (0.85 + 0.30 * math.tanh(total_fit / max(effective_k * 0.8, 1.0) - 0.5))))))
 
     # 4. Reproduction & Paternity Certainty (EPP)
-    fit_probs = pair_fitness / pair_fitness.sum()
+    fit_probs = pair_fitness / total_fit_t
     parent_pairs = torch.multinomial(fit_probs, num_samples=next_n, replacement=True)
 
     mothers = females[parent_pairs]
@@ -482,14 +542,13 @@ def step_generation():
         cuckold_mask = torch.rand(next_n, device=device) > p_cert
         random_dads = torch.multinomial(male_probs, num_samples=next_n, replacement=True)
         bio_dad_idx = torch.where(cuckold_mask, random_dads, soc_dad_idx)
-        epp_rate = cuckold_mask.float().mean().item()
+        epp_t = cuckold_mask.float().mean()
     else:
         bio_dad_idx = soc_dad_idx
-        epp_rate = 0.0
+        epp_t = torch.tensor(0.0, device=device)
 
     fathers = males[bio_dad_idx]
 
-    # Offspring settle near mother's grid cell
     off_dx = torch.randint(-1, 2, (next_n,), device=device)
     off_dy = torch.randint(-1, 2, (next_n,), device=device)
     off_coords = torch.stack([
@@ -497,44 +556,63 @@ def step_generation():
         (mother_coords[:, 1] + off_dy).clamp(0, GRID_H - 1),
     ], dim=1)
 
-    # Crossover + mutation
     mask = torch.rand_like(mothers) < 0.5
     offspring = torch.where(mask, mothers, fathers)
     offspring = (offspring + torch.randn_like(offspring) * mut_std).clamp(0.0, 1.0)
 
-    # 5. Log stats
+    # 5. Batched scalar extraction (Change #3: single .tolist() sync instead of 8 .item() syncs)
+    surv_mean = p_survive[has_mate].mean() if has_mate.any() else torch.tensor(0.0, device=device)
+    metrics = torch.stack([
+        inv_f.mean(),
+        choosiness.mean(),
+        inv_m.mean(),
+        bluff.mean(),
+        skepticism.mean(),
+        surv_mean,
+        epp_t,
+    ]).detach().cpu().tolist()
+
     h = state["history"]
     h["gen"].append(state["gen"])
-    h["inv_f"].append(inv_f.mean().item())
-    h["choosiness"].append(choosiness.mean().item())
-    h["inv_m"].append(inv_m.mean().item())
-    h["bluff"].append(bluff.mean().item())
-    h["skepticism"].append(skepticism.mean().item())
-    h["survival"].append(p_survive[has_mate].mean().item() if has_mate.any() else 0.0)
-    h["epp"].append(epp_rate)
-    h["pop_size"].append(n_pop / max(k_cap, 1.0))
+    h["inv_f"].append(metrics[0])
+    h["choosiness"].append(metrics[1])
+    h["inv_m"].append(metrics[2])
+    h["bluff"].append(metrics[3])
+    h["skepticism"].append(metrics[4])
+    h["survival"].append(metrics[5])
+    h["epp"].append(metrics[6])
+    h["pop_size"].append(crowding_ratio)
 
     state["gen"] += 1
     state["n_pop"] = next_n
     state["pop"] = offspring
     state["coords"] = off_coords
-    state["epp_rate"] = epp_rate
-    state["grid_inv_m"] = grid_mean_m.detach().cpu().numpy()
+    state["epp_rate"] = metrics[6]
 
-    state["pct_f_repro"] = (torch.unique(parent_pairs).numel() / max(n_females, 1)) * 100.0
-    state["pct_m_repro"] = (torch.unique(bio_dad_idx).numel() / max(n_males, 1)) * 100.0
-    state["last_inv_m"] = inv_m.detach().cpu().numpy()
-    state["last_inv_f"] = inv_f.detach().cpu().numpy()
-    state["last_choose"] = choosiness.detach().cpu().numpy()
-    state["last_skept"] = skepticism.detach().cpu().numpy()
+    # Change #3: Only transfer large visual tensors to CPU on the final step of a frame
+    if sync_visuals:
+        grid_sum_m = torch.zeros((GRID_H, GRID_W), device=device)
+        grid_cnt_m = torch.zeros((GRID_H, GRID_W), device=device)
+        grid_sum_m.index_put_((m_coords[:, 1], m_coords[:, 0]), inv_m, accumulate=True)
+        grid_cnt_m.index_put_((m_coords[:, 1], m_coords[:, 0]), torch.ones_like(inv_m), accumulate=True)
+        grid_mean_m = torch.where(grid_cnt_m > 0, grid_sum_m / torch.clamp(grid_cnt_m, min=1.0), torch.zeros_like(grid_sum_m))
+
+        state["grid_inv_m"] = grid_mean_m.detach().cpu().numpy()
+        state["pct_f_repro"] = (torch.unique(parent_pairs).numel() / max(n_females, 1)) * 100.0
+        state["pct_m_repro"] = (torch.unique(bio_dad_idx).numel() / max(n_males, 1)) * 100.0
+        state["last_inv_m"] = inv_m.detach().cpu().numpy()
+        state["last_inv_f"] = inv_f.detach().cpu().numpy()
+        state["last_choose"] = choosiness.detach().cpu().numpy()
+        state["last_skept"] = skepticism.detach().cpu().numpy()
 
 
 # --- Animation Loop ---
 def update(frame):
     if state["running"] and not state["extinct"]:
-        for _ in range(STEPS_PER_FRAME):
+        steps = int(s_speed.val)
+        for s_idx in range(steps):
             if not state["extinct"]:
-                step_generation()
+                step_generation(sync_visuals=(s_idx == steps - 1))
 
     h = state["history"]
     if h["gen"]:
@@ -556,29 +634,26 @@ def update(frame):
         max_ratio = max(1.4, max(h["pop_size"]) * 1.15)
         ax_pop_epp.set_ylim(0, min(3.0, max_ratio))
 
+        # Change #2: Update persistent histogram bar heights in place (no cla())
+        counts_m, _ = np.histogram(state["last_inv_m"], bins=bin_edges)
+        counts_f, _ = np.histogram(state["last_inv_f"], bins=bin_edges)
+        for bar, c in zip(hist_bars_m, counts_m):
+            bar.set_height(c)
+        for bar, c in zip(hist_bars_f, counts_f):
+            bar.set_height(c)
+        peak_h = max(10, int(max(counts_m.max(), counts_f.max()) * 1.12))
+        ax_hist.set_ylim(0, peak_h)
+
+        # Update scatter & spatial grid every 2nd UI frame for extra FPS headroom
         if frame % 2 == 0:
-            # 2D Trait Scatter: subsample up to 2,500 females for snappy rendering
-            n_f_samp = min(2500, len(state["last_choose"]))
+            n_f_samp = min(2000, len(state["last_choose"]))
             if n_f_samp > 0:
                 idx = np.linspace(0, len(state["last_choose"]) - 1, n_f_samp, dtype=int)
                 pts = np.column_stack([state["last_choose"][idx], state["last_skept"][idx]])
                 sc_traits.set_offsets(pts)
 
-            # Spatial Grid
             grid_img.set_data(state["grid_inv_m"])
 
-            # Live Histogram (Dad vs Cad)
-            ax_hist.cla()
-            ax_hist.hist(state["last_inv_m"], bins=25, range=(0, 1), alpha=0.55, color="#2ca02c", label="Males")
-            ax_hist.hist(state["last_inv_f"], bins=25, range=(0, 1), alpha=0.45, color="#1f77b4", label="Females")
-            ax_hist.set_title("Live Population Spread (Watch for Dad vs. Cad Splits)", fontsize=10)
-            ax_hist.set_xlim(0, 1)
-            ax_hist.set_xlabel("Investment Level (0 = None, 1 = Max)")
-            ax_hist.set_ylabel("Agents")
-            ax_hist.legend(loc="upper right", fontsize=8)
-            ax_hist.grid(alpha=0.25)
-
-        # Inequality Bars
         bars_ineq[0].set_height(state["pct_f_repro"])
         bars_ineq[1].set_height(state["pct_m_repro"])
         bar_texts[0].set_text(f"{state['pct_f_repro']:.1f}%")
@@ -593,5 +668,6 @@ def update(frame):
     )
 
 
-ani = FuncAnimation(fig, update, interval=40, blit=False, cache_frame_data=False)
+# Change #4: 65ms timer interval (~15 FPS target) keeps event queue responsive for sliders/tooltips
+ani = FuncAnimation(fig, update, interval=65, blit=False, cache_frame_data=False)
 plt.show()
