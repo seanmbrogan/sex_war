@@ -1,0 +1,7 @@
+parental_investment_sim.py
+pyproject.toml
+python_visualization_project.egg-info/PKG-INFO
+python_visualization_project.egg-info/SOURCES.txt
+python_visualization_project.egg-info/dependency_links.txt
+python_visualization_project.egg-info/requires.txt
+python_visualization_project.egg-info/top_level.txt
